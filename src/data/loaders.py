@@ -146,5 +146,50 @@ def load_qasper(split: str = "validation", n: int | None = None) -> list[dict]:
     return _seeded_take(items, n)
 
 
+# ---------------------------------------------------------------- MultiHop-RAG
+# News questions whose answer needs 2-4 articles (Tang and Yang, 2024), with a
+# shared corpus of 609 articles. Read straight from the dataset's JSON files.
+MULTIHOP_URL = "https://huggingface.co/datasets/yixuantt/MultiHopRAG/resolve/main/{}"
+
+
+def _multihop_json(name: str) -> list:
+    path = _download(MULTIHOP_URL.format(name), os.path.join(CACHE, "multihop_rag", name))
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_multihop_corpus() -> list[dict]:
+    """The 609 news articles every question retrieves from: id (= url), title, source, body."""
+    return [{"id": a["url"], "title": a["title"], "source": a["source"], "body": a["body"]}
+            for a in _multihop_json("corpus.json")]
+
+
 def load_multihop_rag(n: int | None = None) -> list[dict]:
-    raise NotImplementedError
+    """MultiHop-RAG questions (n=None: all 2,255 that have evidence).
+
+    Each item: id, question, answers ([answer]), question_type, evidence (list of
+    fact sentences), evidence_spans (list of (article id, start, end) offsets of
+    each fact in that article's body). Every fact appears verbatim in its article,
+    so a retrieved chunk "contains" a fact when their offsets overlap.
+    "null_query" questions have no evidence by design and are dropped."""
+    bodies = {a["id"]: a["body"] for a in load_multihop_corpus()}
+    items = []
+    for i, q in enumerate(_multihop_json("MultiHopRAG.json")):
+        evidence, spans = [], []
+        for e in q["evidence_list"]:
+            start = bodies[e["url"]].find(e["fact"])
+            if start == -1 or e["fact"] in evidence:
+                continue
+            evidence.append(e["fact"])
+            spans.append((e["url"], start, start + len(e["fact"])))
+        if not evidence:
+            continue
+        items.append({
+            "id": f"mhrag-{i}",            # position in the original file
+            "question": q["query"],
+            "answers": [q["answer"]],
+            "question_type": q["question_type"],
+            "evidence": evidence,
+            "evidence_spans": spans,
+        })
+    return _seeded_take(items, n)

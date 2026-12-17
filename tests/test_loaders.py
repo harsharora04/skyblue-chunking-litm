@@ -53,3 +53,16 @@ def test_qasper_sample_is_fixed_and_nested():
     a100 = [x["id"] for x in load_qasper("validation", 100)]
     assert a10 == a100[:10]                         # the 10-question test is part of the full run
     assert a10 == [x["id"] for x in load_qasper("validation", 10)]
+
+
+def test_multihop_real_data():
+    from data.loaders import load_multihop_corpus, load_multihop_rag
+    bodies = {a["id"]: a["body"] for a in load_multihop_corpus()}
+    assert len(bodies) == 609
+    items = load_multihop_rag()
+    assert len(items) == 2255                       # 2,556 minus 301 null queries
+    for x in items:
+        assert x["answers"] and x["evidence"]
+        for fact, (url, s, e) in zip(x["evidence"], x["evidence_spans"]):
+            assert bodies[url][s:e] == fact
+    assert [x["id"] for x in load_multihop_rag(10)] == [x["id"] for x in load_multihop_rag(50)][:10]
